@@ -18,17 +18,23 @@ import {
 import { withOperationTimeout } from "./operation-timeout";
 
 const GROK_PAGE_OPERATION_TIMEOUT_MS = 20_000;
+const GROK_EDITORS_SCRIPT = String.raw`
+ const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+ const editors=[...document.querySelectorAll('textarea,[contenteditable="true"][role="textbox"][aria-label]')].filter(e=>visible(e)&&(e.matches('textarea')||/\bGrok\b/i.test(e.getAttribute('aria-label')||'')));
+ const readEditor=e=>e?.matches('textarea')?e.value:e?.innerText??'';
+ const editable=e=>!!e&&!e.disabled&&!e.readOnly&&e.getAttribute('aria-disabled')!=='true'&&e.getAttribute('aria-readonly')!=='true';
+`;
 // Only the public Grok DOM. No page globals, cookies, tokens or private endpoints.
 export const GROK_STATE_SCRIPT = String.raw`(() => {
- const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
- const editors=[...document.querySelectorAll('textarea')].filter(visible);
+ ${GROK_EDITORS_SCRIPT}
  const buttons=[...document.querySelectorAll('button')].filter(visible);
  const label=e=>(e.getAttribute('aria-label')||e.innerText||'').trim();
- const copies=buttons.filter(b=>/^(Copy text|Копировать текст|Скопировать текст)$/i.test(label(b)));
+ const isAnswerCopy=b=>/^(Copy|Copy text|Копировать|Копировать текст|Скопировать текст)$/i.test(label(b));
+ const copies=buttons.filter(isAnswerCopy);
  const stop=buttons.some(b=>/^(Stop|Stop generating|Stop response|Остановить|Остановить генерацию|Остановить ответ)$/i.test(label(b)));
  let answer='';let node=copies.at(-1);
  for(let i=0;node&&i<9;i++,node=node.parentElement){
-  if(node.querySelectorAll('button[aria-label="Copy text"],button[aria-label="Копировать текст"],button[aria-label="Скопировать текст"]').length>1)break;
+  if([...node.querySelectorAll('button')].filter(isAnswerCopy).length>1)break;
   if((node.innerText||'').includes('{')){answer=node.textContent||'';break;}
  }
  const body=(document.querySelector('main')||document.body).innerText||'';
@@ -37,22 +43,28 @@ export const GROK_STATE_SCRIPT = String.raw`(() => {
  if(/(?:reached|hit|exceeded).{0,60}(?:limit|quota)|rate.limit|too many requests|лимит.{0,50}(?:исчерпан|достигнут)|(?:исчерпан|достигнут).{0,50}лимит/i.test(notices)||/(?:^|\n)(?:You(?:'ve| have) (?:reached|hit)|Usage limit|Rate limit|Вы достигли|Лимит исчерпан)/i.test(body))blocked='Лимит Grok исчерпан. Повторите после восстановления лимита.';
  else if(/verify.{0,30}human|captcha|подтвердите.{0,30}человек/i.test(notices)||[...document.querySelectorAll('iframe[title]')].some(e=>visible(e)&&/captcha|challenge/i.test(e.title)))blocked='Grok требует проверку. Откройте Grok кнопкой входа и завершите её.';
  else if(!editors.length&&(/sign in|log in|войти/i.test(notices)||[...document.querySelectorAll('a[href*="/login"],a[href*="/i/flow/login"]')].some(visible)))blocked='В сессии приложения требуется вход в X. Откройте X кнопкой входа.';
- const editorReady=editors.length===1&&!editors[0].disabled&&!editors[0].readOnly&&editors[0].getAttribute('aria-disabled')!=='true';
- return {editorCount:editors.length,editorReady,value:editors[0]?.value??'',copies:copies.length,stop,answer:answer.slice(0,80001),body:body.slice(0,100000),blocked};
+ const editorReady=editors.length===1&&editable(editors[0]);
+ return {editorCount:editors.length,editorReady,value:readEditor(editors[0]),copies:copies.length,stop,answer:answer.slice(0,80001),body:body.slice(0,100000),blocked};
 })()`;
 // Match the observed send icon inside the editor's own composer; never a page-wide arrow.
 export function grokSubmitScript(prompt: string, click = true) {
   return `(() => {
     const u=new URL(location.href);if(u.origin!=="https://x.com"||u.pathname!=="/i/grok")return 'changed';
-    const visible=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
-    const editors=[...document.querySelectorAll('textarea')].filter(visible);
-    if(editors.length!==1||editors[0].value!==${JSON.stringify(prompt)})return 'changed';
-    const editor=editors[0];if(editor.disabled||editor.readOnly)return 'pending';
+    ${GROK_EDITORS_SCRIPT}
+    if(editors.length!==1||readEditor(editors[0])!==${JSON.stringify(prompt)})return 'changed';
+    const editor=editors[0];if(!editable(editor))return 'pending';
     const arrow='M12 3.59l7.457 7.45-1.414 1.42L13 7.41V21h-2V7.41l-5.043 5.05-1.414-1.42L12 3.59z';
+    const newArrow='m11 7.41-5 5L4.59 11 12 3.59 19.41 11 18 12.41l-5-5V20h-2z';
     let root=editor.parentElement;
     for(let depth=0;root&&depth<6;depth++,root=root.parentElement){
       if(root===document.body)break;
-      const buttons=[...root.querySelectorAll('button')].filter(visible).filter(b=>b.getAttribute('aria-label')==='Grok something'||[...b.querySelectorAll('svg path')].some(p=>p.getAttribute('d')===arrow));
+      const buttons=[...root.querySelectorAll('button')].filter(visible).filter(b=>{
+        const label=b.getAttribute('aria-label');
+        return label==='Grok something'||[...b.querySelectorAll('svg path')].some(p=>{
+          const d=p.getAttribute('d');
+          return d===arrow||(d===newArrow&&/^(Send|Отправить)$/i.test(label||''));
+        });
+      });
       if(buttons.length>1)return 'ambiguous';
       if(buttons.length===1){
         const b=buttons[0];if(b.disabled||b.getAttribute('aria-disabled')==='true')return 'pending';
@@ -79,11 +91,12 @@ export class GrokBrowser extends XBrowser {
   }
   override async openAccount(parent: BrowserWindow) {
     if (this.window && !this.window.isDestroyed()) {
-      const u = new URL(this.window.webContents.getURL());
+      const u = URL.parse(this.window.webContents.getURL());
       if (
         this.busy ||
-        isGrokAccountEntry(u) ||
-        (u.origin === "https://x.com" && u.pathname === "/i/grok")
+        (u &&
+          (isGrokAccountEntry(u) ||
+            (u.origin === "https://x.com" && u.pathname === "/i/grok")))
       ) {
         this.window.show();
         return true;
@@ -203,10 +216,21 @@ export class GrokBrowser extends XBrowser {
       await this.check(win);
       this.state.phase = "sending";
       await this.check(win);
-      const prompt = buildGrokPrompt(context);
+      const prompt = buildGrokPrompt(context).replace(/\r\n?/g, "\n");
       const filled = await this.evaluate<boolean>(
         win,
-        `(() => {const u=new URL(location.href);if(u.origin!=="https://x.com"||u.pathname!=="/i/grok")return false;const nodes=[...document.querySelectorAll('textarea')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');if(nodes.length!==1||nodes[0].value.trim()||nodes[0].disabled||nodes[0].readOnly||nodes[0].getAttribute('aria-disabled')==='true')return false;const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;if(!setter)return false;setter.call(nodes[0],${JSON.stringify(prompt)});nodes[0].dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
+        `(() => {
+          if(location.origin!=='https://x.com'||location.pathname!=='/i/grok')return false;
+          ${GROK_EDITORS_SCRIPT}
+          const [editor]=editors;
+          if(editors.length!==1||!editable(editor)||readEditor(editor).trim())return false;
+          if(!editor.matches('textarea'))return true;
+          const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
+          if(!setter)return false;
+          setter.call(editor,${JSON.stringify(prompt)});
+          editor.dispatchEvent(new Event('input',{bubbles:true}));
+          return true;
+        })()`,
       );
       if (!filled)
         throw new Error("Поле запроса Grok изменилось. Запрос не отправлен.");
@@ -214,9 +238,35 @@ export class GrokBrowser extends XBrowser {
       await new Promise((r) => setTimeout(r, 250));
       await this.check(win);
       observed = await this.evaluate<State>(win, GROK_STATE_SCRIPT);
-      if (observed!.value !== prompt)
+      if (observed.blocked) throw new Error(observed.blocked);
+      if (observed.editorReady && !observed.value.trim()) {
+        const editorUrl = win.webContents.getURL();
+        const focused = await this.evaluate<boolean>(
+          win,
+          `(() => {
+            if (location.origin !== 'https://x.com' || location.pathname !== '/i/grok') return false;
+            ${GROK_EDITORS_SCRIPT}
+            const [editor] = editors;
+            if (editors.length !== 1 || readEditor(editor).trim() || !editable(editor)) return false;
+            editor.focus();
+            return document.activeElement === editor && !readEditor(editor).trim();
+          })()`,
+        );
+        this.checkWindow(win);
+        if (focused && win.webContents.getURL() === editorUrl) {
+          await withOperationTimeout(
+            win.webContents.insertText(prompt),
+            GROK_PAGE_OPERATION_TIMEOUT_MS,
+            "Ввод запроса Grok не завершился вовремя.",
+          );
+          await this.check(win);
+          observed = await this.evaluate<State>(win, GROK_STATE_SCRIPT);
+        }
+      }
+      if (observed.blocked) throw new Error(observed.blocked);
+      if (observed.value !== prompt)
         throw new Error(
-          "Не удалось заполнить запрос Grok. Запрос не отправлен.",
+          `Не удалось заполнить запрос Grok. Поле приняло ${observed.value.length} из ${prompt.length} символов. Запрос не отправлен.`,
         );
       // Poll only while no click occurred. A successful click or uncertain transport failure is never retried.
       let submitted = false;
@@ -250,8 +300,12 @@ export class GrokBrowser extends XBrowser {
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 1500));
         await this.check(win);
-        const url = new URL(win.webContents.getURL()),
-          id = url.searchParams.get("conversation");
+        const url = URL.parse(win.webContents.getURL());
+        if (!url)
+          throw new Error(
+            "Окно Grok сменилось после отправки. Проверьте запрос в Grok.",
+          );
+        const id = url.searchParams.get("conversation");
         if (conversation && id !== conversation)
           throw new Error("Чат Grok сменился во время анализа.");
         if (id) conversation = id;
@@ -318,9 +372,12 @@ export class GrokBrowser extends XBrowser {
         try {
           await this.window.webContents.executeJavaScript(`(()=>{
             const u=new URL(location.href);if(u.origin!=='https://x.com'||u.pathname!=='/i/grok')return;
-            const nodes=[...document.querySelectorAll('textarea')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');
-            if(nodes.length!==1||nodes[0].value!==${JSON.stringify(unsentPrompt)})return;
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(nodes[0],'');nodes[0].dispatchEvent(new Event('input',{bubbles:true}));
+            ${GROK_EDITORS_SCRIPT}
+            const [editor]=editors;
+            if(editors.length!==1||readEditor(editor)!==${JSON.stringify(unsentPrompt)})return;
+            if(editor.matches('textarea'))Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(editor,'');
+            else editor.textContent='';
+            editor.dispatchEvent(new Event('input',{bubbles:true}));
           })()`);
         } catch {
           /* The source window may have closed. */
