@@ -18,6 +18,7 @@ import {
 import { withOperationTimeout } from "./operation-timeout";
 
 const GROK_PAGE_OPERATION_TIMEOUT_MS = 20_000;
+const GROK_ANSWER_READ_GRACE_MS = 30_000;
 const GROK_EDITORS_SCRIPT = String.raw`
  const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
  const editors=[...document.querySelectorAll('textarea,[contenteditable="true"][role="textbox"][aria-label]')].filter(e=>visible(e)&&(e.matches('textarea')||/\bGrok\b/i.test(e.getAttribute('aria-label')||'')));
@@ -296,6 +297,7 @@ export class GrokBrowser extends XBrowser {
         deadline = grokResponseDeadline(submittedAt);
       let last = "",
         stableSince = 0,
+        readError: string | undefined,
         conversation: string | null = null;
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 1500));
@@ -321,6 +323,7 @@ export class GrokBrowser extends XBrowser {
         if (observed!.answer !== last) {
           last = observed!.answer;
           stableSince = Date.now();
+          readError = undefined;
         }
         if (
           observed!.copies > 0 &&
@@ -328,6 +331,11 @@ export class GrokBrowser extends XBrowser {
           last &&
           Date.now() - stableSince >= 6000
         ) {
+          if (readError) {
+            if (Date.now() - stableSince >= GROK_ANSWER_READ_GRACE_MS)
+              throw new Error(readError);
+            continue;
+          }
           let answer;
           try {
             answer = parseGrokAnswer(last, context);
@@ -336,9 +344,9 @@ export class GrokBrowser extends XBrowser {
               error instanceof Error && !(error instanceof SyntaxError)
                 ? error.message.slice(0, 350)
                 : "Не удалось прочитать ответ Grok.";
-            throw new Error(
-              `${reason} Откройте Grok для проверки. Сохранённые результаты не изменены.`,
-            );
+            // Grok can expose the copy control before the structured answer finishes rendering.
+            readError = `${reason} Откройте Grok для проверки. Сохранённые результаты не изменены.`;
+            continue;
           }
           await this.check(win);
           const result = grokResultSchema.parse({
@@ -355,6 +363,7 @@ export class GrokBrowser extends XBrowser {
           return result;
         }
       }
+      if (readError) throw new Error(readError);
       throw new Error(
         `Grok не завершил ответ за ${GROK_RESPONSE_TIMEOUT_MS / 60000} минут. Прежний результат сохранён; Grok можно открыть кнопкой входа.`,
       );
