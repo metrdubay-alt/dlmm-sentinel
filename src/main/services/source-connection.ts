@@ -17,7 +17,16 @@ export function connectionScript(source: SourceId) {
  const controls=nodes('button,[role="button"],a');
  const signedOut=controls.some(e=>/^(sign in|log in|login|sign up \\/ log in|войти|вход|авторизация)$/i.test(label(e)))||nodes('input[autocomplete="current-password"]').length>0;
  const explicitAccount=controls.some(e=>/^(log out|logout|sign out|выйти|выход|my account|мой аккаунт)$/i.test(label(e)));
- const xAccount=nodes('[data-testid="SideNav_AccountSwitcher_Button"]').length>0;
+ const xAccount=location.origin==='https://x.com'&&(
+  nodes('[data-testid="SideNav_AccountSwitcher_Button"]').length>0||
+  (nodes('button[aria-label]').some(button=>
+   !button.closest('main,[role="main"]')&&/^(account menu|меню уч[её]тной записи)$/i.test(label(button)))&&
+  nodes('nav a[href],[role="navigation"] a[href]').some(link=>{
+   const nav=link.closest('nav,[role="navigation"]');
+   return !nav.closest('main,[role="main"]')&&/^(primary|основной)$/i.test(label(nav))&&
+    /^(profile|профиль)$/i.test(label(link))&&new RegExp('^/[A-Za-z0-9_]{1,15}/?$').test(link.getAttribute('href')||'');
+  }))
+ );
  // Observed authenticated account controls, scoped to site chrome, never public token/profile content.
  const gmgnAccount=source==='gmgn'&&nodes('[data-sentry-component="Connect"] button').some(e=>!!e.querySelector('[data-icon="IconWallet16pxRegular"]')&&!!e.querySelector('[data-icon*="bal"],[data-icon="IconRobinhoodeth16pxS"],[data-icon="IconBaseeth10016pxS"]'));
  const moniAccount=source==='moni'&&nodes('a[class*="sideNavigation_link"][aria-label="Profile"]').length>0&&nodes('a[class*="paymentStatus_statusLink"]').length>0;
