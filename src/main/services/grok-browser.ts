@@ -36,6 +36,8 @@ export const GROK_STATE_SCRIPT = String.raw`(() => {
  let answer='';let node=copies.at(-1);
  for(let i=0;node&&i<9;i++,node=node.parentElement){
   if([...node.querySelectorAll('button')].filter(isAnswerCopy).length>1)break;
+  const blocks=[...node.querySelectorAll('pre')].filter(e=>visible(e)&&e.textContent.trimStart().startsWith('{'));
+  if(blocks.length===1){answer=blocks[0].textContent;break;}
   if((node.innerText||'').includes('{')){answer=node.textContent||'';break;}
  }
  const body=(document.querySelector('main')||document.body).innerText||'';

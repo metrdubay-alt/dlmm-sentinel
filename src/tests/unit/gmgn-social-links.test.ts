@@ -36,4 +36,6 @@ it("reads X profile/post clues only from the exact token card", async () => {
   expect(await browser.socialLinks(target)).toEqual([links[0]]);
   url = url.replace(target.address, target.address.toLowerCase());
   expect(await browser.socialLinks(target)).toEqual([]);
+  url = "";
+  await expect(browser.socialLinks(target)).resolves.toEqual([]);
 });
