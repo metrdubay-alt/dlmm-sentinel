@@ -31,14 +31,20 @@ export const GROK_STATE_SCRIPT = String.raw`(() => {
  const buttons=[...document.querySelectorAll('button')].filter(visible);
  const label=e=>(e.getAttribute('aria-label')||e.innerText||'').trim();
  const isAnswerCopy=b=>/^(Copy|Copy text|Копировать|Копировать текст|Скопировать текст)$/i.test(label(b));
+ const isPromptCopy=b=>/^(Copy message|Копировать сообщение)$/i.test(label(b));
  const copies=buttons.filter(isAnswerCopy);
  const stop=buttons.some(b=>/^(Stop|Stop generating|Stop response|Остановить|Остановить генерацию|Остановить ответ)$/i.test(label(b)));
  let answer='';let node=copies.at(-1);
  for(let i=0;node&&i<9;i++,node=node.parentElement){
-  if([...node.querySelectorAll('button')].filter(isAnswerCopy).length>1)break;
-  const blocks=[...node.querySelectorAll('pre')].filter(e=>visible(e)&&e.textContent.trimStart().startsWith('{'));
-  if(blocks.length===1){answer=blocks[0].textContent;break;}
-  if((node.innerText||'').includes('{')){answer=node.textContent||'';break;}
+  const controls=[...node.querySelectorAll('button')];
+  if(controls.some(isPromptCopy)||controls.filter(isAnswerCopy).length>1)break;
+  // Plain JSON can be linkified by Grok. Read the displayed text of the links
+  // as part of the block; their hrefs can include adjacent JSON punctuation.
+  const blocks=[...node.querySelectorAll('pre,p')]
+    .filter(visible).map(e=>e.textContent.trim())
+    .filter(text=>/^\{\s*"requestId"\s*:/.test(text));
+  if(blocks.length===1){answer=blocks[0];break;}
+  if(!answer&&(node.innerText||'').includes('{'))answer=node.textContent||'';
  }
  const body=(document.querySelector('main')||document.body).innerText||'';
  const notices=[...document.querySelectorAll('[role="alert"],[role="alertdialog"]')].filter(visible).map(e=>e.innerText).join('\n');

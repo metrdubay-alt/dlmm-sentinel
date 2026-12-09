@@ -22,8 +22,8 @@ test("Grok sends one prompt, saves matched response, keeps result on quota error
     w.on("pageerror", (e) => console.log("GROK PAGE ERROR", e.message));
   });
   const target = {
-    chain: "bsc" as const,
-    address: "0xcafdbce93477261db8250e42bdae6e66733f9e20",
+    chain: "sol" as const,
+    address: "Edwhka1DBYNuem5Vg96C2qWj3KdGTDFtmGcDXYepump",
   };
   const install = async (
     mode:
@@ -135,9 +135,9 @@ test("Grok sends one prompt, saves matched response, keeps result on quota error
   if(${JSON.stringify(mode)}==='wait')return;
   const sample=JSON.parse(prompt.split('по этой форме: ')[1].split('\\nДля каждого')[0]);
   const answer={...sample,recentActivity:{...sample.recentActivity,summary:'ДЕМО: найдено важное сообщение команды.',events:[{at:sample.recentActivity.windowEnd,text:'ДЕМО: @dev объявил запуск продукта',significance:'Назван конкретный срок запуска.',sources:['https://x.com/dev/status/456']}]},feeRecipientSupport:{summary:'ДЕМО: @recipient — 4 собственных поста за 7 дней; последний 30 сентября. Поддержка продолжается.',sources:['https://x.com/recipient/status/123']},narrativeDetails:{essence:'ДЕМО: идея и механизм комиссий',adoption:'ДЕМО: два независимых автора и проекты',momentum:'ДЕМО: интерес растёт за 7 дней'},discoveredProfile:{handle:'example',sources:['https://x.com/example/status/123']},tokenSymbol:'',description:'ДЕМО-ДАННЫЕ: найден независимый интерес',greenFlags:[{text:'ДЕМО: команда публикует обновления',sources:['https://x.com/example/status/123']}],score:62,scoreReason:'Оценка Grok по тестовым источникам',narrative:'stable',sources:['https://x.com/example/status/123'],redFlags:[{text:'ДЕМО: профиль не подтвержден',sources:[]},{text:'3% transfer tax на все трансферы $WOW',sources:['https://example.com/fee']},{text:'ДЕМО: повторяющиеся промо-посты',sources:['https://x.com/example/status/123']}]};
-  const block=document.createElement('div');const content=document.createElement('pre');block.append(content);const actions=document.createElement('div');actions.innerHTML='<button aria-label="${mode === "answer" ? "Копировать" : "Copy text"}">Copy</button><button aria-label="Regenerate">Regenerate</button>';block.append(actions);document.querySelector('#chat').append(block);
+  const block=document.createElement('div');const content=document.createElement(${JSON.stringify(mode === "answer" ? "p" : "pre")});block.append(content);const actions=document.createElement('div');actions.innerHTML='<button aria-label="${mode === "answer" ? "Копировать" : "Copy text"}">Copy</button><button aria-label="Regenerate">Regenerate</button>';block.append(actions);document.querySelector('#chat').append(block);
   if(${JSON.stringify(mode)}==='answer')block.insertAdjacentHTML('afterbegin','<div aria-hidden="true">JSON {}</div>');
-  const finish=()=>{content.textContent=JSON.stringify(answer);content.innerHTML=content.innerHTML.replace('независимый интерес','независимый <span style="display:block">интерес</span>')};
+  const finish=()=>{content.textContent=JSON.stringify(answer);content.innerHTML=content.innerHTML.replace('независимый интерес','независимый <span style="display:block">интерес</span>').replace(/https:\\/\\/x.com\\/example\\/status\\/123/g,'<a href="https://x.com/example/status/123">https://x.com/example/status/123</a>')};
   if(${JSON.stringify(mode)}==='answer'){content.textContent=JSON.stringify(answer).slice(0,70);setTimeout(finish,10000)}else finish();
   });</script></main>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
